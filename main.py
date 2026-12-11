@@ -14,6 +14,9 @@ Python integers, so distances stay exact for weights up to 10**12.
 import os
 import sys
 from heapq import heappop, heappush
+from itertools import islice
+
+INF = 1 << 62  # larger than any possible path: (25000 - 1) * 10**12
 
 
 def locate():
@@ -37,54 +40,87 @@ def solve(data):
     m = next(it)
     q = next(it)
 
-    adj = [[] for _ in range(n)]
-    for _ in range(m):
-        u = next(it)
-        v = next(it)
-        w = next(it)
-        adj[u].append((v, w))
+    # Adjacency as a list of edge lists; None marks "no out-edges" so we
+    # never allocate thousands of empty lists.  Self-loops can never
+    # improve a distance (weights are non-negative), so drop them here.
+    adj = [None] * n
+    eit = islice(it, 3 * m)
+    for u, v, w in zip(eit, eit, eit):
+        if u == v:
+            continue
+        edges = adj[u]
+        if edges is None:
+            adj[u] = [(v, w)]
+        else:
+            edges.append((v, w))
 
     ans = [-1] * q
     # Group queries by source: source -> {target: [answer indices]}.
+    # s == t answers 0 immediately; with no edges everything else is -1.
     groups = {}
-    for idx in range(q):
-        s = next(it)
-        t = next(it)
-        if s == t:
-            ans[idx] = 0
-        elif m:
-            targets = groups.get(s)
-            if targets is None:
-                groups[s] = {t: [idx]}
+    qit = islice(it, 2 * q)
+    if m:
+        for idx, (s, t) in enumerate(zip(qit, qit)):
+            if s == t:
+                ans[idx] = 0
             else:
-                slot = targets.get(t)
-                if slot is None:
-                    targets[t] = [idx]
+                targets = groups.get(s)
+                if targets is None:
+                    groups[s] = {t: [idx]}
                 else:
-                    slot.append(idx)
+                    slot = targets.get(t)
+                    if slot is None:
+                        targets[t] = [idx]
+                    else:
+                        slot.append(idx)
+    else:
+        for idx, (s, t) in enumerate(zip(qit, qit)):
+            if s == t:
+                ans[idx] = 0
 
-    inf = float("inf")
-    for s, targets in groups.items():
-        dist = [inf] * n
-        dist[s] = 0
-        heap = [(0, s)]
-        remaining = len(targets)
-        while heap and remaining:
-            d, u = heappop(heap)
-            if d != dist[u]:
-                continue
-            slot = targets.pop(u, None)
-            if slot is not None:
-                for idx in slot:
-                    ans[idx] = d
-                remaining -= 1
-                if not remaining:
-                    break
-            for v, w in adj[u]:
-                nd = d + w
-                if nd < dist[v]:
-                    dist[v] = nd
-                    heappush(heap, (nd, v))
+    if groups:
+        # One shared distance array for all sources.  After each search
+        # only the settled nodes and the nodes still sitting in the heap
+        # can hold a finite distance, so resetting those two collections
+        # restores the array in time proportional to the work done --
+        # crucial when there are many sources with tiny reach, where
+        # allocating a fresh length-N array per source would dominate.
+        dist = [INF] * n
+        # stamp[v] == mark  <=>  v is a still-unanswered target of the
+        # current source.  A list lookup beats a dict probe per settle.
+        stamp = [0] * n
+        mark = 0
+        for s, targets in groups.items():
+            mark += 1
+            for t in targets:
+                stamp[t] = mark
+            dist[s] = 0
+            heap = [(0, s)]
+            remaining = len(targets)
+            settled = []
+            while heap:
+                d, u = heappop(heap)
+                if d != dist[u]:
+                    continue
+                settled.append(u)
+                if stamp[u] == mark:
+                    stamp[u] = 0
+                    for idx in targets[u]:
+                        ans[idx] = d
+                    remaining -= 1
+                    if not remaining:
+                        break
+                edges = adj[u]
+                if edges:
+                    for v, w in edges:
+                        nd = d + w
+                        if nd < dist[v]:
+                            dist[v] = nd
+                            heappush(heap, (nd, v))
+            for node in settled:
+                dist[node] = INF
+            for _, node in heap:
+                dist[node] = INF
 
     return "\n".join(map(str, ans)) + "\n"
 
