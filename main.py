@@ -46,37 +46,36 @@ def solve(data):
     adj = [None] * n
     eit = islice(it, 3 * m)
     for u, v, w in zip(eit, eit, eit):
-        if u == v:
-            continue
-        edges = adj[u]
-        if edges is None:
-            adj[u] = [(v, w)]
-        else:
-            edges.append((v, w))
+        if u != v:
+            edges = adj[u]
+            if edges is None:
+                adj[u] = [(v, w)]
+            else:
+                edges.append((v, w))
 
-    ans = [-1] * q
     # Group queries by source: source -> {target: [answer indices]}.
     # s == t answers 0 immediately; with no edges everything else is -1.
-    groups = {}
     qit = islice(it, 2 * q)
-    if m:
-        for idx, (s, t) in enumerate(zip(qit, qit)):
-            if s == t:
-                ans[idx] = 0
+    if not m:
+        ans = [0 if s == t else -1 for s, t in zip(qit, qit)]
+        return "\n".join(map(str, ans)) + "\n"
+
+    ans = [-1] * q
+    groups = {}
+    groups_get = groups.get
+    for idx, (s, t) in enumerate(zip(qit, qit)):
+        if s == t:
+            ans[idx] = 0
+        else:
+            targets = groups_get(s)
+            if targets is None:
+                groups[s] = {t: [idx]}
             else:
-                targets = groups.get(s)
-                if targets is None:
-                    groups[s] = {t: [idx]}
+                slot = targets.get(t)
+                if slot is None:
+                    targets[t] = [idx]
                 else:
-                    slot = targets.get(t)
-                    if slot is None:
-                        targets[t] = [idx]
-                    else:
-                        slot.append(idx)
-    else:
-        for idx, (s, t) in enumerate(zip(qit, qit)):
-            if s == t:
-                ans[idx] = 0
+                    slot.append(idx)
 
     if groups:
         # One shared distance array for all sources.  After each search
@@ -90,6 +89,9 @@ def solve(data):
         # current source.  A list lookup beats a dict probe per settle.
         stamp = [0] * n
         mark = 0
+        pop = heappop
+        push = heappush
+        inf = INF
         for s, targets in groups.items():
             mark += 1
             for t in targets:
@@ -98,11 +100,12 @@ def solve(data):
             heap = [(0, s)]
             remaining = len(targets)
             settled = []
+            settled_append = settled.append
             while heap:
-                d, u = heappop(heap)
+                d, u = pop(heap)
                 if d != dist[u]:
                     continue
-                settled.append(u)
+                settled_append(u)
                 if stamp[u] == mark:
                     stamp[u] = 0
                     for idx in targets[u]:
@@ -116,11 +119,11 @@ def solve(data):
                         nd = d + w
                         if nd < dist[v]:
                             dist[v] = nd
-                            heappush(heap, (nd, v))
+                            push(heap, (nd, v))
             for node in settled:
-                dist[node] = INF
+                dist[node] = inf
             for _, node in heap:
-                dist[node] = INF
+                dist[node] = inf
 
     return "\n".join(map(str, ans)) + "\n"
 
@@ -135,8 +138,8 @@ def main():
     if out_path is None:
         sys.stdout.write(text)
     else:
-        with open(out_path, "w") as fh:
-            fh.write(text)
+        with open(out_path, "wb") as fh:
+            fh.write(text.encode())
 
 
 if __name__ == "__main__":
